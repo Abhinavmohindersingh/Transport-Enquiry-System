@@ -1,0 +1,631 @@
+
+SET ECHO OFF
+SET FEEDBACK OFF
+SET HEADING ON
+SET PAGESIZE 0
+SET LINESIZE 1000
+SET TRIMOUT ON
+SET TRIMSPOOL ON
+SET COLSEP ','
+
+-- ===============================================
+-- EXPORT CONFIGURATION
+-- ===============================================
+
+-- Display export information
+SELECT 'Bus Transport Enquiry System - Data Export Utility' AS Export_Info FROM DUAL;
+SELECT 'Starting data export process...' AS Status FROM DUAL;
+SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS Export_Time FROM DUAL;
+
+-- ===============================================
+-- INDIVIDUAL TABLE EXPORTS
+-- ===============================================
+
+-- Export UserTable
+PROMPT Exporting UserTable...
+SPOOL output/users_export.csv
+SELECT 'ID,Email,Name,Password,Usertype' FROM DUAL;
+SELECT ID || ',' || Email || ',' || Name || ',' || Password || ',' || Usertype
+FROM UserTable
+ORDER BY ID;
+SPOOL OFF
+
+-- Export NonAdmin
+PROMPT Exporting NonAdmin table...
+SPOOL output/nonadmin_export.csv
+SELECT 'ID,Gender,Phone,Address' FROM DUAL;
+SELECT ID || ',' || Gender || ',' || Phone || ',' || NVL(Address, 'NULL')
+FROM NonAdmin
+ORDER BY ID;
+SPOOL OFF
+
+-- Export Admin
+PROMPT Exporting Admin table...
+SPOOL output/admin_export.csv
+SELECT 'ID,AgencyName,AgencyPhone,AgencyOffice' FROM DUAL;
+SELECT ID || ',' || AgencyName || ',' || AgencyPhone || ',' || NVL(AgencyOffice, 'NULL')
+FROM Admin
+ORDER BY ID;
+SPOOL OFF
+
+-- Export BusInfo
+PROMPT Exporting BusInfo table...
+SPOOL output/businfo_export.csv
+SELECT 'BusRegnNo,AgencyName,TotalSeats,AC,LocationName,Latitude,Longitude' FROM DUAL;
+SELECT BusRegnNo || ',' || AgencyName || ',' || TotalSeats || ',' || AC || ',' || 
+       NVL(LocationName, 'NULL') || ',' || NVL(TO_CHAR(Latitude), 'NULL') || ',' || NVL(TO_CHAR(Longitude), 'NULL')
+FROM BusInfo
+ORDER BY BusRegnNo;
+SPOOL OFF
+
+-- Export RouteDetails
+PROMPT Exporting RouteDetails table...
+SPOOL output/routes_export.csv
+SELECT 'RouteID,RouteName,Source,Destination,AproxDistance' FROM DUAL;
+SELECT RouteID || ',' || RouteName || ',' || Source || ',' || Destination || ',' || NVL(TO_CHAR(AproxDistance), 'NULL')
+FROM RouteDetails
+ORDER BY RouteID;
+SPOOL OFF
+
+-- Export BusSchedule
+PROMPT Exporting BusSchedule table...
+SPOOL output/schedule_export.csv
+SELECT 'BusRegnNo,RouteID,StartTime,Fare,ReservedSeats,TravelTime' FROM DUAL;
+SELECT BusRegnNo || ',' || RouteID || ',' || StartTime || ',' || Fare || ',' || ReservedSeats || ',' || TravelTime
+FROM BusSchedule
+ORDER BY RouteID, StartTime;
+SPOOL OFF
+
+-- Export Ticket
+PROMPT Exporting Ticket table...
+SPOOL output/tickets_export.csv
+SELECT 'BusRegnNo,TicketPNR,BookingDate,TravelDate' FROM DUAL;
+SELECT BusRegnNo || ',' || TicketPNR || ',' || TO_CHAR(BookingDate, 'YYYY-MM-DD') || ',' || TO_CHAR(TravelDate, 'YYYY-MM-DD')
+FROM Ticket
+ORDER BY TicketPNR;
+SPOOL OFF
+
+-- Export DriverDetails
+PROMPT Exporting DriverDetails table...
+SPOOL output/drivers_export.csv
+SELECT 'DriverID,DriverName,DriverPhone,Age,Date_Of_Join' FROM DUAL;
+SELECT DriverID || ',' || DriverName || ',' || NVL(TO_CHAR(DriverPhone), 'NULL') || ',' || 
+       NVL(TO_CHAR(Age), 'NULL') || ',' || NVL(TO_CHAR(Date_Of_Join, 'YYYY-MM-DD'), 'NULL')
+FROM DriverDetails
+ORDER BY DriverID;
+SPOOL OFF
+
+-- ===============================================
+-- ANALYTICAL EXPORTS
+-- ===============================================
+
+-- Export Agency Revenue Report
+PROMPT Exporting agency revenue analysis...
+SPOOL output/agency_revenue_report.csv
+SELECT 'AgencyName,TotalRevenue,NumberOfBuses,AverageFare' FROM DUAL;
+SELECT bi.AgencyName || ',' || SUM(bs.Fare) || ',' || COUNT(DISTINCT bi.BusRegnNo) || ',' || ROUND(AVG(bs.Fare), 2)
+FROM BusInfo bi
+JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+GROUP BY bi.AgencyName
+ORDER BY SUM(bs.Fare) DESC;
+SPOOL OFF
+
+-- Export Route Analysis
+PROMPT Exporting route analysis...
+SPOOL output/route_analysis.csv
+SELECT 'RouteID,RouteName,Source,Destination,Distance,NumberOfBuses,AverageFare,TotalBookings' FROM DUAL;
+SELECT rd.RouteID || ',' || rd.RouteName || ',' || rd.Source || ',' || rd.Destination || ',' || 
+       NVL(TO_CHAR(rd.AproxDistance), 'NULL') || ',' || COUNT(DISTINCT bs.BusRegnNo) || ',' || 
+       ROUND(AVG(bs.Fare), 2) || ',' || SUM(bs.ReservedSeats)
+FROM RouteDetails rd
+LEFT JOIN BusSchedule bs ON rd.RouteID = bs.RouteID
+GROUP BY rd.RouteID, rd.RouteName, rd.Source, rd.Destination, rd.AproxDistance
+ORDER BY rd.RouteID;
+SPOOL OFF
+
+-- Export Bus Utilization Report
+PROMPT Exporting bus utilization report...
+SPOOL output/bus_utilization.csv
+SELECT 'BusRegnNo,AgencyName,TotalSeats,ReservedSeats,AvailableSeats,UtilizationPercent' FROM DUAL;
+SELECT bi.BusRegnNo || ',' || bi.AgencyName || ',' || bi.TotalSeats || ',' || 
+       NVL(bs.ReservedSeats, 0) || ',' || (bi.TotalSeats - NVL(bs.ReservedSeats, 0)) || ',' ||
+       ROUND((NVL(bs.ReservedSeats, 0) / bi.TotalSeats) * 100, 2)
+FROM BusInfo bi
+LEFT JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+ORDER BY bi.BusRegnNo;
+SPOOL OFF
+
+-- Export Peak Time Analysis
+PROMPT Exporting peak time analysis...
+SPOOL output/peak_time_analysis.csv
+SELECT 'TimeSlot,NumberOfBuses,AverageFare,TotalReservedSeats' FROM DUAL;
+SELECT 
+    CASE 
+        WHEN StartTime BETWEEN 6 AND 12 THEN 'Morning (6-12)'
+        WHEN StartTime BETWEEN 12 AND 18 THEN 'Afternoon (12-18)'
+        WHEN StartTime BETWEEN 18 AND 24 THEN 'Evening (18-24)'
+        ELSE 'Night/Early Morning'
+    END || ',' || COUNT(*) || ',' || ROUND(AVG(Fare), 2) || ',' || SUM(ReservedSeats)
+FROM BusSchedule
+GROUP BY 
+    CASE 
+        WHEN StartTime BETWEEN 6 AND 12 THEN 'Morning (6-12)'
+        WHEN StartTime BETWEEN 12 AND 18 THEN 'Afternoon (12-18)'
+        WHEN StartTime BETWEEN 18 AND 24 THEN 'Evening (18-24)'
+        ELSE 'Night/Early Morning'
+    END
+ORDER BY COUNT(*) DESC;
+SPOOL OFF
+
+-- ===============================================
+-- COMPREHENSIVE SYSTEM EXPORT
+-- ===============================================
+
+-- Export complete system overview
+PROMPT Exporting complete system overview...
+SPOOL output/complete_system_export.csv
+SELECT 'Export_Type,Table_Name,Record_Count,Export_Date' FROM DUAL;
+
+SELECT 'TABLE_COUNT,UserTable,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM UserTable
+UNION ALL
+SELECT 'TABLE_COUNT,NonAdmin,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM NonAdmin
+UNION ALL
+SELECT 'TABLE_COUNT,Admin,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM Admin
+UNION ALL
+SELECT 'TABLE_COUNT,BusInfo,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM BusInfo
+UNION ALL
+SELECT 'TABLE_COUNT,RouteDetails,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM RouteDetails
+UNION ALL
+SELECT 'TABLE_COUNT,BusSchedule,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM BusSchedule
+UNION ALL
+SELECT 'TABLE_COUNT,Ticket,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM Ticket
+UNION ALL
+SELECT 'TABLE_COUNT,DriverDetails,' || COUNT(*) || ',' || TO_CHAR(SYSDATE, 'YYYY-MM-DD') FROM DriverDetails;
+SPOOL OFF
+
+-- ===============================================
+-- BACKUP EXPORT (INSERT STATEMENTS)
+-- ===============================================
+
+-- Generate INSERT statements for backup
+PROMPT Generating backup INSERT statements...
+SPOOL output/backup_insert_statements.sql
+
+-- UserTable backup
+SELECT '--UserTable Backup' FROM DUAL;
+SELECT 'INSERT INTO UserTable VALUES (' || ID || ',''' || Email || ''',''' || 
+       Name || ''',''' || Password || ''',''' || Usertype || ''');'
+FROM UserTable
+ORDER BY ID;
+
+SELECT '' FROM DUAL;
+
+-- BusInfo backup
+SELECT '--BusInfo Backup' FROM DUAL;
+SELECT 'INSERT INTO BusInfo VALUES (''' || BusRegnNo || ''',''' || AgencyName || ''',' || 
+       TotalSeats || ',' || AC || ',''' || NVL(LocationName, 'NULL') || ''',' || 
+       NVL(TO_CHAR(Latitude), 'NULL') || ',' || NVL(TO_CHAR(Longitude), 'NULL') || ');'
+FROM BusInfo
+ORDER BY BusRegnNo;
+
+SELECT '' FROM DUAL;
+
+-- RouteDetails backup
+SELECT '--RouteDetails Backup' FROM DUAL;
+SELECT 'INSERT INTO RouteDetails VALUES (' || RouteID || ',''' || RouteName || ''',''' || 
+       Source || ''',''' || Destination || ''',' || NVL(TO_CHAR(AproxDistance), 'NULL') || ');'
+FROM RouteDetails
+ORDER BY RouteID;
+
+SPOOL OFF
+
+-- ===============================================
+-- XML EXPORT
+-- ===============================================
+
+-- Export data in XML format
+PROMPT Exporting data in XML format...
+SPOOL output/system_data_export.xml
+
+SELECT '<?xml version="1.0" encoding="UTF-8"?>' FROM DUAL;
+SELECT '<BusTransportSystem>' FROM DUAL;
+
+-- Export Users in XML
+SELECT '<Users>' FROM DUAL;
+SELECT '<User><ID>' || ID || '</ID><Email>' || Email || '</Email><Name>' || Name || 
+       '</Name><Usertype>' || Usertype || '</Usertype></User>'
+FROM UserTable
+ORDER BY ID;
+SELECT '</Users>' FROM DUAL;
+
+-- Export Buses in XML
+SELECT '<Buses>' FROM DUAL;
+SELECT '<Bus><RegNo>' || BusRegnNo || '</RegNo><Agency>' || AgencyName || '</Agency><Seats>' || 
+       TotalSeats || '</Seats><AC>' || AC || '</AC></Bus>'
+FROM BusInfo
+ORDER BY BusRegnNo;
+SELECT '</Buses>' FROM DUAL;
+
+-- Export Routes in XML
+SELECT '<Routes>' FROM DUAL;
+SELECT '<Route><ID>' || RouteID || '</ID><Name>' || RouteName || '</Name><Source>' || 
+       Source || '</Source><Destination>' || Destination || '</Destination></Route>'
+FROM RouteDetails
+ORDER BY RouteID;
+SELECT '</Routes>' FROM DUAL;
+
+SELECT '</BusTransportSystem>' FROM DUAL;
+SPOOL OFF
+
+-- ===============================================
+-- EXPORT SUMMARY AND CLEANUP
+-- ===============================================
+
+-- Reset SQL*Plus settings
+SET ECHO ON
+SET FEEDBACK ON
+SET PAGESIZE 50
+SET COLSEP ' '
+
+-- Generate export summary
+PROMPT 
+PROMPT ========================================
+PROMPT EXPORT SUMMARY
+PROMPT ========================================
+
+SELECT 'Export completed successfully!' AS Status FROM DUAL;
+SELECT 'Export timestamp: ' || TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS Export_Info FROM DUAL;
+
+-- List exported files
+SELECT 'Generated Files:' AS File_List FROM DUAL;
+SELECT '- output/users_export.csv' AS File_List FROM DUAL;
+SELECT '- output/nonadmin_export.csv' AS File_List FROM DUAL;
+SELECT '- output/admin_export.csv' AS File_List FROM DUAL;
+SELECT '- output/businfo_export.csv' AS File_List FROM DUAL;
+SELECT '- output/routes_export.csv' AS File_List FROM DUAL;
+SELECT '- output/schedule_export.csv' AS File_List FROM DUAL;
+SELECT '- output/tickets_export.csv' AS File_List FROM DUAL;
+SELECT '- output/drivers_export.csv' AS File_List FROM DUAL;
+SELECT '- output/agency_revenue_report.csv' AS File_List FROM DUAL;
+SELECT '- output/route_analysis.csv' AS File_List FROM DUAL;
+SELECT '- output/bus_utilization.csv' AS File_List FROM DUAL;
+SELECT '- output/peak_time_analysis.csv' AS File_List FROM DUAL;
+SELECT '- output/complete_system_export.csv' AS File_List FROM DUAL;
+SELECT '- output/backup_insert_statements.sql' AS File_List FROM DUAL;
+SELECT '- output/system_data_export.xml' AS File_List FROM DUAL;
+
+-- Export statistics
+SELECT 'Export Statistics:' AS Stats FROM DUAL;
+SELECT 'Total Users: ' || COUNT(*) AS Stats FROM UserTable;
+SELECT 'Total Buses: ' || COUNT(*) AS Stats FROM BusInfo;
+SELECT 'Total Routes: ' || COUNT(*) AS Stats FROM RouteDetails;
+SELECT 'Total Tickets: ' || COUNT(*) AS Stats FROM Ticket;
+
+SELECT 'Data export utility completed successfully!' AS Final_Status FROM DUAL;
+
+-- ===============================================
+-- UTILITY PROCEDURES FOR CUSTOM EXPORTS
+-- ===============================================
+
+-- Procedure to export specific route data
+CREATE OR REPLACE PROCEDURE export_route_data(p_route_id IN NUMBER)
+AS
+    v_filename VARCHAR2(100);
+BEGIN
+    v_filename := 'output/route_' || p_route_id || '_export.csv';
+    
+    DBMS_OUTPUT.PUT_LINE('Exporting data for Route ID: ' || p_route_id);
+    DBMS_OUTPUT.PUT_LINE('Output file: ' || v_filename);
+    
+    -- Note: In a real implementation, you would use UTL_FILE package
+    -- for dynamic file creation. This is a simplified example.
+    
+    FOR rec IN (
+        SELECT rd.RouteName, rd.Source, rd.Destination,
+               bs.BusRegnNo, bs.StartTime, bs.Fare,
+               bi.AgencyName, bi.TotalSeats
+        FROM RouteDetails rd
+        JOIN BusSchedule bs ON rd.RouteID = bs.RouteID
+        JOIN BusInfo bi ON bs.BusRegnNo = bi.BusRegnNo
+        WHERE rd.RouteID = p_route_id
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.RouteName || ',' || rec.Source || ',' || 
+                           rec.Destination || ',' || rec.BusRegnNo || ',' || 
+                           rec.StartTime || ',' || rec.Fare || ',' || 
+                           rec.AgencyName || ',' || rec.TotalSeats);
+    END LOOP;
+END;
+/
+
+-- Procedure to export agency-specific data
+CREATE OR REPLACE PROCEDURE export_agency_data(p_agency_name IN VARCHAR2)
+AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('Exporting data for Agency: ' || p_agency_name);
+    DBMS_OUTPUT.PUT_LINE('Agency,BusRegNo,Route,Source,Destination,Fare');
+    
+    FOR rec IN (
+        SELECT bi.AgencyName, bi.BusRegnNo, rd.RouteName,
+               rd.Source, rd.Destination, bs.Fare
+        FROM BusInfo bi
+        JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+        JOIN RouteDetails rd ON bs.RouteID = rd.RouteID
+        WHERE bi.AgencyName = p_agency_name
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.AgencyName || ',' || rec.BusRegnNo || ',' || 
+                           rec.RouteName || ',' || rec.Source || ',' || 
+                           rec.Destination || ',' || rec.Fare);
+    END LOOP;
+END;
+/
+
+-- Procedure to export data within date range
+CREATE OR REPLACE PROCEDURE export_bookings_by_date(
+    p_start_date IN DATE,
+    p_end_date IN DATE
+)
+AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('Exporting bookings from ' || TO_CHAR(p_start_date, 'YYYY-MM-DD') || 
+                        ' to ' || TO_CHAR(p_end_date, 'YYYY-MM-DD'));
+    DBMS_OUTPUT.PUT_LINE('TicketPNR,BusRegNo,BookingDate,TravelDate,Agency,Route');
+    
+    FOR rec IN (
+        SELECT t.TicketPNR, t.BusRegnNo, t.BookingDate, t.TravelDate,
+               bi.AgencyName, rd.RouteName
+        FROM Ticket t
+        JOIN BusInfo bi ON t.BusRegnNo = bi.BusRegnNo
+        LEFT JOIN Through th ON t.TicketPNR = th.TicketPNR
+        LEFT JOIN RouteDetails rd ON th.RouteID = rd.RouteID
+        WHERE t.BookingDate BETWEEN p_start_date AND p_end_date
+        ORDER BY t.BookingDate
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.TicketPNR || ',' || rec.BusRegnNo || ',' || 
+                           TO_CHAR(rec.BookingDate, 'YYYY-MM-DD') || ',' || 
+                           TO_CHAR(rec.TravelDate, 'YYYY-MM-DD') || ',' || 
+                           NVL(rec.AgencyName, 'Unknown') || ',' || 
+                           NVL(rec.RouteName, 'Unknown'));
+    END LOOP;
+END;
+/
+
+-- ===============================================
+-- AUTOMATED EXPORT PROCEDURES
+-- ===============================================
+
+-- Main export procedure that generates all standard reports
+CREATE OR REPLACE PROCEDURE generate_all_exports
+AS
+    v_export_date VARCHAR2(20);
+BEGIN
+    v_export_date := TO_CHAR(SYSDATE, 'YYYY-MM-DD');
+    
+    DBMS_OUTPUT.PUT_LINE('=================================================');
+    DBMS_OUTPUT.PUT_LINE('Bus Transport System - Automated Export Process');
+    DBMS_OUTPUT.PUT_LINE('Export Date: ' || v_export_date);
+    DBMS_OUTPUT.PUT_LINE('=================================================');
+    
+    -- Export system statistics
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('SYSTEM STATISTICS EXPORT');
+    DBMS_OUTPUT.PUT_LINE('========================');
+    DBMS_OUTPUT.PUT_LINE('Metric,Count,Export_Date');
+    
+    FOR rec IN (
+        SELECT 'Total_Users' AS metric, COUNT(*) AS cnt FROM UserTable
+        UNION ALL
+        SELECT 'Total_Agencies' AS metric, COUNT(*) AS cnt FROM Admin
+        UNION ALL
+        SELECT 'Total_Buses' AS metric, COUNT(*) AS cnt FROM BusInfo
+        UNION ALL
+        SELECT 'Total_Routes' AS metric, COUNT(*) AS cnt FROM RouteDetails
+        UNION ALL
+        SELECT 'Total_Schedules' AS metric, COUNT(*) AS cnt FROM BusSchedule
+        UNION ALL
+        SELECT 'Total_Tickets' AS metric, COUNT(*) AS cnt FROM Ticket
+        UNION ALL
+        SELECT 'Total_Drivers' AS metric, COUNT(*) AS cnt FROM DriverDetails
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.metric || ',' || rec.cnt || ',' || v_export_date);
+    END LOOP;
+    
+    -- Export revenue summary
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('REVENUE SUMMARY EXPORT');
+    DBMS_OUTPUT.PUT_LINE('======================');
+    DBMS_OUTPUT.PUT_LINE('Agency,Total_Revenue,Bus_Count,Avg_Fare');
+    
+    FOR rec IN (
+        SELECT bi.AgencyName, 
+               SUM(bs.Fare) AS total_revenue,
+               COUNT(DISTINCT bi.BusRegnNo) AS bus_count,
+               ROUND(AVG(bs.Fare), 2) AS avg_fare
+        FROM BusInfo bi
+        JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+        GROUP BY bi.AgencyName
+        ORDER BY SUM(bs.Fare) DESC
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.AgencyName || ',' || rec.total_revenue || ',' || 
+                           rec.bus_count || ',' || rec.avg_fare);
+    END LOOP;
+    
+    -- Export route performance
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('ROUTE PERFORMANCE EXPORT');
+    DBMS_OUTPUT.PUT_LINE('========================');
+    DBMS_OUTPUT.PUT_LINE('Route_ID,Route_Name,Source,Destination,Bus_Count,Total_Bookings,Avg_Fare');
+    
+    FOR rec IN (
+        SELECT rd.RouteID, rd.RouteName, rd.Source, rd.Destination,
+               COUNT(DISTINCT bs.BusRegnNo) AS bus_count,
+               SUM(bs.ReservedSeats) AS total_bookings,
+               ROUND(AVG(bs.Fare), 2) AS avg_fare
+        FROM RouteDetails rd
+        LEFT JOIN BusSchedule bs ON rd.RouteID = bs.RouteID
+        GROUP BY rd.RouteID, rd.RouteName, rd.Source, rd.Destination
+        ORDER BY SUM(bs.ReservedSeats) DESC NULLS LAST
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.RouteID || ',' || rec.RouteName || ',' || 
+                           rec.Source || ',' || rec.Destination || ',' || 
+                           rec.bus_count || ',' || NVL(rec.total_bookings, 0) || ',' || 
+                           NVL(rec.avg_fare, 0));
+    END LOOP;
+    
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('Export process completed successfully!');
+END;
+/
+
+-- ===============================================
+-- DATA VALIDATION EXPORT
+-- ===============================================
+
+-- Procedure to export data quality report
+CREATE OR REPLACE PROCEDURE export_data_quality_report
+AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('DATA QUALITY REPORT');
+    DBMS_OUTPUT.PUT_LINE('==================');
+    DBMS_OUTPUT.PUT_LINE('Check_Type,Result,Count');
+    
+    -- Check for orphaned records
+    FOR rec IN (
+        SELECT 'Orphaned_Admin_Records' AS check_type, 'PASS' AS result, 0 AS cnt
+        FROM DUAL
+        WHERE NOT EXISTS (
+            SELECT 1 FROM Admin a 
+            WHERE NOT EXISTS (SELECT 1 FROM UserTable ut WHERE ut.ID = a.ID)
+        )
+        UNION ALL
+        SELECT 'Orphaned_Admin_Records' AS check_type, 'FAIL' AS result, COUNT(*) AS cnt
+        FROM Admin a 
+        WHERE NOT EXISTS (SELECT 1 FROM UserTable ut WHERE ut.ID = a.ID)
+        UNION ALL
+        SELECT 'Buses_Without_Schedules' AS check_type, 'COUNT' AS result, COUNT(*) AS cnt
+        FROM BusInfo bi
+        WHERE NOT EXISTS (SELECT 1 FROM BusSchedule bs WHERE bs.BusRegnNo = bi.BusRegnNo)
+        UNION ALL
+        SELECT 'Routes_Without_Buses' AS check_type, 'COUNT' AS result, COUNT(*) AS cnt
+        FROM RouteDetails rd
+        WHERE NOT EXISTS (SELECT 1 FROM BusSchedule bs WHERE bs.RouteID = rd.RouteID)
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.check_type || ',' || rec.result || ',' || rec.cnt);
+    END LOOP;
+    
+    -- Check data consistency
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('DATA CONSISTENCY CHECKS');
+    DBMS_OUTPUT.PUT_LINE('======================');
+    
+    -- Check for invalid travel dates
+    FOR rec IN (
+        SELECT COUNT(*) AS invalid_dates
+        FROM Ticket
+        WHERE TravelDate <= BookingDate + 2
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE('Invalid_Travel_Dates,COUNT,' || rec.invalid_dates);
+    END LOOP;
+    
+    -- Check for over-booked buses
+    FOR rec IN (
+        SELECT bi.BusRegnNo, bi.TotalSeats, bs.ReservedSeats
+        FROM BusInfo bi
+        JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+        WHERE bs.ReservedSeats > bi.TotalSeats
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE('Overbooked_Bus,' || rec.BusRegnNo || ',' || 
+                           rec.TotalSeats || '/' || rec.ReservedSeats);
+    END LOOP;
+END;
+/
+
+-- ===============================================
+-- SCHEDULED EXPORT PROCEDURES
+-- ===============================================
+
+-- Procedure for daily export
+CREATE OR REPLACE PROCEDURE daily_export
+AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('DAILY EXPORT - ' || TO_CHAR(SYSDATE, 'YYYY-MM-DD'));
+    DBMS_OUTPUT.PUT_LINE('=====================================');
+    
+    -- Export today's bookings
+    DBMS_OUTPUT.PUT_LINE('TODAY''S BOOKINGS:');
+    FOR rec IN (
+        SELECT COUNT(*) AS booking_count,
+               SUM(bs.Fare) AS total_revenue
+        FROM Ticket t
+        JOIN BusSchedule bs ON t.BusRegnNo = bs.BusRegnNo
+        WHERE TRUNC(t.BookingDate) = TRUNC(SYSDATE)
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE('Bookings: ' || rec.booking_count || ', Revenue: ' || NVL(rec.total_revenue, 0));
+    END LOOP;
+    
+    -- Export active buses today
+    DBMS_OUTPUT.PUT_LINE('ACTIVE BUSES TODAY:');
+    FOR rec IN (
+        SELECT bi.BusRegnNo, bi.AgencyName, rd.RouteName
+        FROM Ticket t
+        JOIN BusInfo bi ON t.BusRegnNo = bi.BusRegnNo
+        JOIN Through th ON t.TicketPNR = th.TicketPNR
+        JOIN RouteDetails rd ON th.RouteID = rd.RouteID
+        WHERE TRUNC(t.TravelDate) = TRUNC(SYSDATE)
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.BusRegnNo || ',' || rec.AgencyName || ',' || rec.RouteName);
+    END LOOP;
+END;
+/
+
+-- Procedure for weekly export
+CREATE OR REPLACE PROCEDURE weekly_export
+AS
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('WEEKLY EXPORT - Week ending ' || TO_CHAR(SYSDATE, 'YYYY-MM-DD'));
+    DBMS_OUTPUT.PUT_LINE('================================================');
+    
+    -- Export weekly performance
+    FOR rec IN (
+        SELECT bi.AgencyName,
+               COUNT(DISTINCT t.TicketPNR) AS weekly_bookings,
+               SUM(bs.Fare) AS weekly_revenue
+        FROM Ticket t
+        JOIN BusInfo bi ON t.BusRegnNo = bi.BusRegnNo
+        JOIN BusSchedule bs ON bi.BusRegnNo = bs.BusRegnNo
+        WHERE t.BookingDate >= TRUNC(SYSDATE) - 7
+        GROUP BY bi.AgencyName
+        ORDER BY SUM(bs.Fare) DESC
+    ) LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.AgencyName || ',' || rec.weekly_bookings || ',' || rec.weekly_revenue);
+    END LOOP;
+END;
+/
+
+-- ===============================================
+-- EXPORT COMPLETION MESSAGE
+-- ===============================================
+
+PROMPT 
+PROMPT ========================================
+PROMPT DATA EXPORT UTILITY SETUP COMPLETED
+PROMPT ========================================
+
+SELECT 'All export procedures and utilities have been created successfully!' AS Status FROM DUAL;
+SELECT 'Available export procedures:' AS Info FROM DUAL;
+SELECT '- export_route_data(route_id)' AS Procedures FROM DUAL;
+SELECT '- export_agency_data(agency_name)' AS Procedures FROM DUAL;
+SELECT '- export_bookings_by_date(start_date, end_date)' AS Procedures FROM DUAL;
+SELECT '- generate_all_exports()' AS Procedures FROM DUAL;
+SELECT '- export_data_quality_report()' AS Procedures FROM DUAL;
+SELECT '- daily_export()' AS Procedures FROM DUAL;
+SELECT '- weekly_export()' AS Procedures FROM DUAL;
+
+PROMPT 
+PROMPT Usage Examples:
+PROMPT -- Export all data: CALL generate_all_exports();
+PROMPT -- Export specific route: CALL export_route_data(1);
+PROMPT -- Export agency data: CALL export_agency_data('ABC Bus Company');
+PROMPT -- Daily report: CALL daily_export();
+PROMPT -- Data quality check: CALL export_data_quality_report();
+
+SELECT 'Data export utility is ready for use!' AS Final_Status FROM DUAL;
