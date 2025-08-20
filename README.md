@@ -16,8 +16,7 @@ A comprehensive database management system designed to manage various aspects of
 - [Database Schema](#database-schema)
 - [Usage Examples](#usage-examples)
 - [API Documentation](#api-documentation)
-- [Contributors](#contributors)
-- [Academic Information](#academic-information)
+
 
 ## 🌟 Overview
 
